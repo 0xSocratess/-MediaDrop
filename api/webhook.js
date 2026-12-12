@@ -49,7 +49,7 @@ async function handlePost(request) {
   for (const message of messages) {
     if (message.type !== "text" || !message.from || !message.text?.body) continue;
     const text = message.text.body.trim();
-    const link = text.match(/https?:\\/\\/[^\\s<>]+/i)?.[0];
+    const link = text.match(new RegExp("https?://[^\\\\s<>]+", "i"))?.[0];
     if (!link) {
       await sendTextMessage(message.from, "Hi! I'm MediaDrop. Send a public TikTok, Instagram, Facebook, X, or YouTube link to check whether it can be downloaded.");
       continue;
