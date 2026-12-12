@@ -2,11 +2,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { sendTextMessage } from "../lib/whatsapp.js";
 import { classifySocialUrl } from "../lib/links.js";
 
-const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" },
-  });
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8" },
+});
 
 function verifySignature(rawBody, signature, appSecret) {
   if (!signature || !appSecret || !signature.startsWith("sha256=")) return false;
@@ -16,7 +15,7 @@ function verifySignature(rawBody, signature, appSecret) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export async function GET(request) {
+async function handleGet(request) {
   const url = new URL(request.url);
   const mode = url.searchParams.get("hub.mode");
   const token = url.searchParams.get("hub.verify_token");
@@ -27,7 +26,7 @@ export async function GET(request) {
   return new Response("Forbidden", { status: 403 });
 }
 
-export async function POST(request) {
+async function handlePost(request) {
   const rawBody = await request.text();
   if (!verifySignature(rawBody, request.headers.get("x-hub-signature-256"), process.env.META_APP_SECRET)) {
     return json({ error: "Invalid webhook signature" }, 401);
@@ -40,7 +39,6 @@ export async function POST(request) {
     return json({ error: "Invalid JSON" }, 400);
   }
 
-  // Acknowledge Meta quickly. Process only ordinary inbound text messages.
   const messages = [];
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
@@ -51,24 +49,23 @@ export async function POST(request) {
   for (const message of messages) {
     if (message.type !== "text" || !message.from || !message.text?.body) continue;
     const text = message.text.body.trim();
-    const link = text.match(/https?:\/\/[^\s<>]+/i)?.[0];
+    const link = text.match(/https?:\\/\\/[^\\s<>]+/i)?.[0];
     if (!link) {
-      await sendTextMessage(message.from, "Hi! I'm MediaDrop. Send me a public TikTok, Instagram, Facebook, X, or YouTube link to check whether it can be downloaded.");
+      await sendTextMessage(message.from, "Hi! I'm MediaDrop. Send a public TikTok, Instagram, Facebook, X, or YouTube link to check whether it can be downloaded.");
       continue;
     }
-
     const platform = classifySocialUrl(link);
     if (!platform) {
-      await sendTextMessage(message.from, "That link doesn't look like a supported social-media link. Try a public TikTok, Instagram, Facebook, X, or YouTube URL.");
+      await sendTextMessage(message.from, "That doesn't look like a supported social-media link. Try a public TikTok, Instagram, Facebook, X, or YouTube URL.");
       continue;
     }
-
-    // Media extraction is deliberately not attempted until a compliant provider is configured.
-    await sendTextMessage(
-      message.from,
-      `I recognised your ${platform} link. MediaDrop's download engine is not connected yet, so I can't send the media file at this stage. I'll be ready once the extraction service is configured.`
-    );
+    await sendTextMessage(message.from, `I recognised your ${platform} link. The download engine is not connected yet, so I can't send the media file at this stage.`);
   }
-
   return json({ received: true });
+}
+
+export default async function handler(request) {
+  if (request.method === "GET") return handleGet(request);
+  if (request.method === "POST") return handlePost(request);
+  return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, POST" } });
 }
